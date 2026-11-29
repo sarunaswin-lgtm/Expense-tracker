@@ -10,21 +10,60 @@ router.get('/summary', async (req, res) => {
     const recurringBills = await getRecurringBills();
 
     const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth();
-    
-    // Days calculation
-    const totalDaysInMonth = new Date(year, month + 1, 0).getDate();
-    const currentDay = now.getDate();
-    const daysLeftInMonth = Math.max(1, totalDaysInMonth - currentDay);
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
+    const currentMonthPrefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+
+    // Collect distinct YYYY-MM months present in transactions (descending)
+    const availableMonths = Array.from(
+      new Set(
+        transactions
+          .map(t => (t.date && t.date.length >= 7 ? t.date.slice(0, 7) : null))
+          .filter(Boolean)
+      )
+    ).sort((a, b) => b.localeCompare(a));
+
+    if (!availableMonths.includes(currentMonthPrefix)) {
+      availableMonths.unshift(currentMonthPrefix);
+    }
+
+    // Determine active month filter: explicit query (?month=YYYY-MM or ?month=all),
+    // otherwise current month if it has transactions, else latest month with data.
+    const requestedMonth = typeof req.query.month === 'string' ? req.query.month.trim() : '';
+    let selectedMonth = currentMonthPrefix;
+    if (requestedMonth === 'all') {
+      selectedMonth = 'all';
+    } else if (/^\d{4}-\d{2}$/.test(requestedMonth)) {
+      selectedMonth = requestedMonth;
+    } else {
+      const hasCurrentMonthTxs = transactions.some(t => t.date && t.date.startsWith(currentMonthPrefix));
+      if (!hasCurrentMonthTxs && availableMonths.length > 1) {
+        selectedMonth = availableMonths[1];
+      }
+    }
+
+    let year = currentYear;
+    let month = currentMonth;
+    let totalDaysInMonth = new Date(year, month + 1, 0).getDate();
+    let currentDay = now.getDate();
+
+    if (selectedMonth !== 'all') {
+      const [yStr, mStr] = selectedMonth.split('-');
+      year = Number(yStr);
+      month = Number(mStr) - 1;
+      totalDaysInMonth = new Date(year, month + 1, 0).getDate();
+      currentDay = selectedMonth === currentMonthPrefix ? now.getDate() : totalDaysInMonth;
+    }
+
+    const daysLeftInMonth = selectedMonth === currentMonthPrefix ? Math.max(1, totalDaysInMonth - currentDay) : 1;
     const daysPassed = Math.max(1, currentDay);
 
     const salary = Number(profile?.monthly_salary) || 50000;
     const currency = profile?.currency || 'INR';
 
-    // Current month transactions
-    const currentMonthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
-    const monthlyTxs = transactions.filter(t => t.date && t.date.startsWith(currentMonthPrefix));
+    const monthlyTxs = selectedMonth === 'all'
+      ? transactions
+      : transactions.filter(t => t.date && t.date.startsWith(selectedMonth));
 
     // Calculate totals
     let totalExpenses = 0;
@@ -34,10 +73,11 @@ router.get('/summary', async (req, res) => {
     const categoryTotals = {};
     const dailySpendMap = {};
 
-    // Initialize all days of current month for chart
-    for (let d = 1; d <= currentDay; d++) {
-      const dayKey = `${currentMonthPrefix}-${String(d).padStart(2, '0')}`;
-      dailySpendMap[dayKey] = { date: dayKey, day: d, total: 0, waste: 0, essential: 0 };
+    if (selectedMonth !== 'all') {
+      for (let d = 1; d <= currentDay; d++) {
+        const dayKey = `${selectedMonth}-${String(d).padStart(2, '0')}`;
+        dailySpendMap[dayKey] = { date: dayKey, day: d, total: 0, waste: 0, essential: 0 };
+      }
     }
 
     monthlyTxs.forEach(tx => {
@@ -51,12 +91,16 @@ router.get('/summary', async (req, res) => {
           wasteCount++;
         }
 
-        if (dailySpendMap[tx.date]) {
-          dailySpendMap[tx.date].total += amt;
+        const key = tx.date;
+        if (key) {
+          if (!dailySpendMap[key]) {
+            dailySpendMap[key] = { date: key, day: selectedMonth === 'all' ? key.slice(5) : Number(key.slice(8, 10)), total: 0, waste: 0, essential: 0 };
+          }
+          dailySpendMap[key].total += amt;
           if (tx.is_waste) {
-            dailySpendMap[tx.date].waste += amt;
+            dailySpendMap[key].waste += amt;
           } else {
-            dailySpendMap[tx.date].essential += amt;
+            dailySpendMap[key].essential += amt;
           }
         }
       } else if (tx.type === 'income') {
@@ -77,7 +121,9 @@ router.get('/summary', async (req, res) => {
     const wastePercentage = totalExpenses > 0 ? (wasteExpenses / totalExpenses) * 100 : 0;
     const burnRatePerDay = Math.round(totalExpenses / daysPassed);
     const safeDailyAllowance = Math.max(0, Math.round(remainingBalance / daysLeftInMonth));
-    const projectedTotalExpense = Math.round(totalExpenses + (burnRatePerDay * daysLeftInMonth));
+    const projectedTotalExpense = selectedMonth === currentMonthPrefix
+      ? Math.round(totalExpenses + (burnRatePerDay * daysLeftInMonth))
+      : Math.round(totalExpenses);
     const projectedMonthEndBalance = Math.round(effectiveIncome - projectedTotalExpense);
 
     // Sorted categories
@@ -86,7 +132,7 @@ router.get('/summary', async (req, res) => {
       .sort((a, b) => b.value - a.value);
 
     // Daily chart data
-    const dailyTrend = Object.values(dailySpendMap).sort((a, b) => a.day - b.day);
+    const dailyTrend = Object.values(dailySpendMap).sort((a, b) => a.date.localeCompare(b.date));
 
     // Top recent waste transactions
     const recentWasteTxs = monthlyTxs.filter(t => t.is_waste).slice(0, 5);
@@ -96,6 +142,8 @@ router.get('/summary', async (req, res) => {
       data: {
         profile,
         currency,
+        selectedMonth,
+        availableMonths,
         metrics: {
           salary,
           effectiveIncome,

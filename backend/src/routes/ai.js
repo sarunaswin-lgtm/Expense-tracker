@@ -1,5 +1,5 @@
 import express from 'express';
-import { generateRealityCheck, askFinancialCoach } from '../gemini.js';
+import { generateRealityCheck, askFinancialCoach, scanBillImage } from '../gemini.js';
 import { getProfile, getTransactions, getRecurringBills } from '../db.js';
 
 const router = express.Router();
@@ -136,6 +136,28 @@ router.post('/coach', async (req, res) => {
   } catch (err) {
     console.error('AI Coach chat error:', err);
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Scan Bill / Receipt Image with Gemini Vision
+router.post('/scan-bill', async (req, res) => {
+  try {
+    const { image, mimeType, currency } = req.body;
+    if (!image) {
+      return res.status(400).json({ success: false, error: 'Bill image is required.' });
+    }
+
+    const profile = await getProfile();
+    const extracted = await scanBillImage({
+      imageBase64: image,
+      mimeType: mimeType || 'image/jpeg',
+      currency: currency || profile?.currency || 'INR'
+    });
+
+    res.json({ success: true, data: extracted });
+  } catch (err) {
+    console.error('AI Bill scan error:', err);
+    res.status(500).json({ success: false, error: err.message || 'Failed to analyze bill image.' });
   }
 });
 

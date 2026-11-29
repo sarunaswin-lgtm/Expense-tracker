@@ -17,6 +17,36 @@ if (apiKey && apiKey.trim() !== '' && !apiKey.includes('your-key')) {
   console.log('ℹ️ GEMINI_API_KEY is not set. Intelligent financial reality checks will use heuristic fallback until an API key is provided in .env');
 }
 
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+
+function isTransientGeminiError(err) {
+  const msg = String(err?.message || err || '');
+  return msg.includes('503') || msg.includes('429') || msg.includes('overloaded') || msg.includes('high demand') || msg.includes('Service Unavailable');
+}
+
+async function generateWithFallback(contents) {
+  let lastError = null;
+  for (const modelName of GEMINI_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const model = genAI.getGenerativeModel({ model: modelName });
+        const result = await model.generateContent(contents);
+        return result.response.text().trim();
+      } catch (err) {
+        lastError = err;
+        console.warn(`Gemini (${modelName}, attempt ${attempt + 1}) failed:`, err.message);
+        if (!isTransientGeminiError(err)) {
+          break;
+        }
+        if (attempt === 0) {
+          await new Promise(r => setTimeout(r, 800));
+        }
+      }
+    }
+  }
+  throw lastError || new Error('All Gemini models are temporarily unavailable.');
+}
+
 /**
  * Generate a savage, humorous, or analytical Reality Check based on financial metrics.
  */
@@ -38,11 +68,9 @@ export async function generateRealityCheck({
 }) {
   const currencySymbol = currency === 'INR' ? '₹' : currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency;
 
-  // If Gemini API is available, generate dynamic response with gemini-2.5-flash
+  // If Gemini API is available, generate dynamic response with automatic model fallback
   if (genAI && apiKey) {
     try {
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-
       const prompt = `
 You are WealthPulse's AI Financial Reality Check Engine and ruthless personal finance coach.
 Your job is to look at a user's exact monthly financial numbers and deliver an eye-opening, brutally honest, witty, yet deeply actionable financial diagnosis.
@@ -79,8 +107,7 @@ Output strictly valid JSON with this exact schema (no markdown fences, just pure
 }
 `;
 
-      const result = await model.generateContent(prompt);
-      const text = result.response.text().trim();
+      const text = await generateWithFallback(prompt);
       // Clean possible markdown wrapper
       const jsonText = text.replace(/^```json/i, '').replace(/^```/, '').replace(/```$/, '').trim();
       const parsed = JSON.parse(jsonText);
@@ -118,7 +145,6 @@ export async function askFinancialCoach({
 }) {
   if (genAI && apiKey) {
     try {
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
       const prompt = `
 You are WealthPulse's AI Financial Coach - a smart, realistic, and street-smart financial advisor.
 User's Financial Context:
@@ -131,8 +157,8 @@ Instructions:
 2. If they ask about buying a luxury or discretionary item (e.g. "Can I buy shoes/AirPods?"), calculate whether they can realistically afford it based on their remaining balance and days left.
 3. Keep the tone sharp, supportive, and mathematically grounded.
 `;
-      const result = await model.generateContent(prompt);
-      return { answer: result.response.text().trim() };
+      const answer = await generateWithFallback(prompt);
+      return { answer };
     } catch (err) {
       console.error('Gemini Chat error:', err.message);
     }
@@ -141,6 +167,86 @@ Instructions:
   // Fallback intelligent response
   return {
     answer: `Based on your remaining balance of ${financialSummary.currency || '₹'}${financialSummary.remainingBalance?.toLocaleString()} with ${financialSummary.daysLeftInMonth} days left in the month, your daily safe-to-spend limit is ${financialSummary.currency || '₹'}${financialSummary.safeDailySpend?.toLocaleString()}. You've already logged ${financialSummary.currency || '₹'}${financialSummary.wasteSpent?.toLocaleString()} in impulse/waste buys this month. We strongly recommend holding off on non-essential purchases until next payday, or cutting food deliveries by 50% to build a cash buffer.`
+  };
+}
+
+const ALLOWED_CATEGORIES = ['Food', 'Shopping', 'Bills', 'Travel', 'Investments', 'Entertainment', 'Health', 'Other'];
+
+/**
+ * Analyze a bill, receipt, or UPI payment screenshot using Gemini 2.5 Flash Vision
+ */
+export async function scanBillImage({ imageBase64, mimeType = 'image/jpeg', currency = 'INR' }) {
+  if (!genAI || !apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured. Add your Google Gemini API key to scan bill images.');
+  }
+
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
+    throw new Error('Image data is required.');
+  }
+
+  const base64Data = imageBase64.replace(/^data:[^;]+;base64,/, '').trim();
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  const prompt = `
+You are an expert receipt, bill, and UPI payment screenshot parser for a personal expense tracker.
+Analyze the attached image (store receipt, restaurant bill, online invoice, or UPI/GPay/PhonePe/Paytm screenshot) and extract transaction details.
+
+Rules:
+1. "amount": Extract the final total paid amount as a plain number (no currency symbols or commas). If multiple totals exist, pick the Grand Total / Paid Amount.
+2. "type": "income" only if it clearly says money received/credited/refund; otherwise "expense".
+3. "category": Choose the SINGLE best match from: ${ALLOWED_CATEGORIES.join(', ')}.
+4. "date": Extract the transaction date in YYYY-MM-DD format. If no date or year is visible, use "${todayStr}".
+5. "notes": Write a short, clear 2-6 word summary with merchant name and main item (e.g., "Swiggy - Biryani order", "TNEB Electricity Bill", "Apollo Pharmacy").
+6. "is_waste": Set true ONLY if it looks like an impulse splurge, junk food/dessert/coffee delivery, or non-essential shopping; false for groceries, rent, bills, medical, commute, or investments.
+7. "confidence": "high", "medium", or "low".
+8. Default currency context is ${currency}.
+
+Return STRICTLY valid JSON (no markdown fences, no extra text):
+{
+  "amount": 0,
+  "type": "expense",
+  "category": "Food",
+  "date": "${todayStr}",
+  "notes": "",
+  "is_waste": false,
+  "confidence": "high"
+}
+`;
+
+  let rawText;
+  try {
+    rawText = await generateWithFallback([
+      prompt,
+      {
+        inlineData: {
+          data: base64Data,
+          mimeType: mimeType || 'image/jpeg'
+        }
+      }
+    ]);
+  } catch (err) {
+    if (isTransientGeminiError(err)) {
+      throw new Error('Gemini AI servers are temporarily busy (503). Please tap Upload Image again in a few seconds.');
+    }
+    throw err;
+  }
+
+  const jsonText = rawText.replace(/^```json/i, '').replace(/^```/, '').replace(/```$/, '').trim();
+  const parsed = JSON.parse(jsonText);
+
+  const amount = Number(parsed.amount);
+  const category = ALLOWED_CATEGORIES.includes(parsed.category) ? parsed.category : 'Other';
+  const type = parsed.type === 'income' ? 'income' : 'expense';
+  const dateValid = typeof parsed.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date);
+
+  return {
+    amount: Number.isFinite(amount) && amount > 0 ? amount : 0,
+    type,
+    category,
+    date: dateValid ? parsed.date : todayStr,
+    notes: typeof parsed.notes === 'string' ? parsed.notes.trim().slice(0, 140) : '',
+    is_waste: type === 'expense' ? Boolean(parsed.is_waste) : false,
+    confidence: ['high', 'medium', 'low'].includes(parsed.confidence) ? parsed.confidence : 'medium'
   };
 }
 
