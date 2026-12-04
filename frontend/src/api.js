@@ -39,7 +39,10 @@ async function request(endpoint, options = {}) {
 
 export const api = {
   // Dashboard
-  getSummary: () => request('/api/dashboard/summary'),
+  getSummary: (month = '') => {
+    const q = month ? `?month=${encodeURIComponent(month)}` : '';
+    return request(`/api/dashboard/summary${q}`);
+  },
   updateProfile: (profileData) => request('/api/dashboard/profile', {
     method: 'PATCH',
     body: JSON.stringify(profileData)
@@ -59,6 +62,14 @@ export const api = {
   }),
   deleteTransaction: (id) => request(`/api/transactions/${id}`, {
     method: 'DELETE'
+  }),
+  restoreTransaction: (tx) => request('/api/transactions/restore', {
+    method: 'POST',
+    body: JSON.stringify(tx)
+  }),
+  bulkImportTransactions: (transactions, sourceLabel = 'CSV Statement') => request('/api/transactions/bulk-import', {
+    method: 'POST',
+    body: JSON.stringify({ transactions, sourceLabel })
   }),
   resetDemoData: () => request('/api/transactions/reset-demo', {
     method: 'POST'
@@ -87,6 +98,10 @@ export const api = {
     method: 'POST',
     body: JSON.stringify({ question })
   }),
+  scanBill: ({ image, mimeType, currency }) => request('/api/ai/scan-bill', {
+    method: 'POST',
+    body: JSON.stringify({ image, mimeType, currency })
+  }),
   checkHealth: () => request('/api/health'),
 
   // Personal Profile (Strictly Personal Details)
@@ -98,5 +113,32 @@ export const api = {
   updateUserAvatar: (avatarUrl) => request('/api/user/avatar', {
     method: 'POST',
     body: JSON.stringify({ avatar_url: avatarUrl })
-  })
+  }),
+
+  // Budgets, Splits, Goals & Activity Logs
+  getBudgets: () => request('/api/budgets'),
+  saveBudget: (category, monthly_limit) => request('/api/budgets', {
+    method: 'POST',
+    body: JSON.stringify({ category, monthly_limit })
+  }),
+  getSplits: () => request('/api/splits'),
+  addSplit: (splitData) => request('/api/splits', {
+    method: 'POST',
+    body: JSON.stringify(splitData)
+  }),
+  settleSplit: (id) => request(`/api/splits/${id}/settle`, { method: 'PATCH' }),
+  deleteSplit: (id) => request(`/api/splits/${id}`, { method: 'DELETE' }),
+
+  getGoals: () => request('/api/goals'),
+  addGoal: (goalData) => request('/api/goals', {
+    method: 'POST',
+    body: JSON.stringify(goalData)
+  }),
+  contributeGoal: (id, amount) => request(`/api/goals/${id}/contribute`, {
+    method: 'PATCH',
+    body: JSON.stringify({ amount })
+  }),
+  deleteGoal: (id) => request(`/api/goals/${id}`, { method: 'DELETE' }),
+
+  getActivityLogs: () => request('/api/logs')
 };

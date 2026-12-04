@@ -13,17 +13,21 @@ Follow this guide to deploy WealthPulse across industry-standard free tiers with
 
 ---
 
-## Step 1: Set Up Free Supabase Database
+## Step 1: Set Up Permanent Free Database (Neon Recommended, or Supabase)
 
-1. Go to [supabase.com](https://supabase.com/) and create a free account.
-2. Click **New Project**, choose an organization, name your project `wealthpulse-db`, and set a strong database password.
-3. Once the database provisions (takes ~1 minute), navigate to **SQL Editor** on the left navigation bar.
-4. Click **New Query**, paste the contents of `database/schema.sql`, and click **Run**.
-   - This creates the `profiles`, `transactions`, and `recurring_bills` tables, along with indexes and initial demo records.
-5. Retrieve your project API credentials:
-   - Go to **Project Settings** > **API**.
-   - Copy **Project URL** (`https://xyzcompany.supabase.co`).
-   - Copy the **anon / public** API key.
+### Option A: Neon PostgreSQL (Recommended — Never Permanently Pauses!)
+1. Go to [neon.tech](https://neon.tech/) and create a free account.
+2. Create a new project (e.g., `wealthpulse-db`).
+3. Copy your **Connection String** (`postgresql://user:password@ep-xxx.aws.neon.tech/neondb?sslmode=require`).
+4. Set that as `DATABASE_URL` in your backend `.env` / Render Environment Variables.
+5. **Zero manual SQL needed:** WealthPulse automatically creates all tables on startup!
+
+### Option B: Supabase PostgreSQL (Alternative)
+1. Go to [supabase.com](https://supabase.com/) and create a free account (or restore a paused project).
+2. Click **New Project**, name it `wealthpulse-db`, and open **SQL Editor** > **New Query**.
+3. Paste the contents of `database/schema.sql` and click **Run**.
+4. Copy **Project URL** (`SUPABASE_URL`) and **anon/public key** (`SUPABASE_ANON_KEY`) from **Project Settings > API**.
+   *(Note: Supabase Free Tier pauses after 7 days of inactivity unless pinged via Step 5 below.)*
 
 ---
 
@@ -36,7 +40,23 @@ Follow this guide to deploy WealthPulse across industry-standard free tiers with
 
 ---
 
-## Step 3: Deploy Backend on Render (100% Free)
+## Step 3: Deploy Everything on Vercel (100% Free — Zero Sleep, No Render Needed!)
+
+WealthPulse now supports **Unified Vercel Deployment** (Frontend + Express Backend API on the same domain using `api/index.js` and `vercel.json`):
+
+1. Push your code to GitHub (`git push origin main`).
+2. Go to [vercel.com](https://vercel.com/) → **Add New... → Project** → import your GitHub repository.
+3. Configure the project:
+   - **Root Directory:** `.` *(leave as repo root — do NOT set to `frontend`)*
+   - **Framework Preset:** `Other` (or let `vercel.json` handle build & output)
+4. Expand **Environment Variables** and add:
+   - `NODE_ENV` = `production`
+   - `MONGODB_URI` = *(Your MongoDB Atlas `mongodb+srv://...` connection string)*
+   - `GEMINI_API_KEY` = *(Your Google AI Studio API key)*
+   *(No `VITE_API_URL` needed — frontend & backend share the same domain!)*
+5. Click **Deploy**. Your full app + `/api/*` will be live 24/7 with zero 15-minute sleep!
+
+*(Alternative: You can still host `backend/` separately on Render using `render.yaml` if preferred.)*
 
 1. Push your code to a GitHub repository.
 2. Go to [render.com](https://render.com/) and create a free account.
@@ -53,8 +73,8 @@ Follow this guide to deploy WealthPulse across industry-standard free tiers with
    - `NODE_ENV`: `production`
    - `PORT`: `5000`
    - `GEMINI_API_KEY`: *(Your Google AI Studio API key)*
-   - `SUPABASE_URL`: *(Your Supabase Project URL)*
-   - `SUPABASE_ANON_KEY`: *(Your Supabase Anon Key)*
+   - `DATABASE_URL`: *(Your Neon PostgreSQL connection string — recommended)*
+   - *(Or use `SUPABASE_URL` + `SUPABASE_ANON_KEY` if using Supabase instead of Neon)*
    - `CLIENT_URL`: *(Will update with frontend URL once Vercel is deployed)*
 7. Click **Create Web Service**. Once deployed, copy your service URL (e.g. `https://wealthpulse-backend.onrender.com`).
 
@@ -73,6 +93,18 @@ Follow this guide to deploy WealthPulse across industry-standard free tiers with
    - `VITE_API_URL`: `https://wealthpulse-backend.onrender.com` *(Replace with your Render backend URL)*
 5. Click **Deploy**. In under 60 seconds, your site will be live with a free `*.vercel.app` URL and SSL certificate!
 6. *(Optional)* Return to your Render backend environment variables and set `CLIENT_URL` to your new Vercel URL for CORS protection.
+
+---
+
+## Step 5: Keep It Running 24/7 (Zero Sleep) + Install on Mobile
+
+1. **Prevent Render 15-minute Sleep (100% Free):**
+   - Create a free account at [uptimerobot.com](https://uptimerobot.com/) (or [cron-job.org](https://cron-job.org/)).
+   - Add an **HTTP(S)** monitor pointing to `https://<your-render-service>.onrender.com/api/health`.
+   - Set the check interval to **10 minutes** (or 14 minutes). This keeps your Render backend awake 24/7 and pings your database so it stays warm.
+2. **Install as a Mobile App (PWA):**
+   - Open your Vercel URL (`https://<your-app>.vercel.app`) on your phone's browser (Chrome on Android, Safari on iPhone).
+   - Tap **Add to Home Screen / Install App** — WealthPulse will launch full-screen with its own icon, and you can use **Take Photo** inside **Log Transaction** to scan bills directly from your phone camera!
 
 ---
 

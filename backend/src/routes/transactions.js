@@ -1,5 +1,12 @@
 import express from 'express';
-import { getTransactions, addTransaction, deleteTransaction, resetToDemoData } from '../db.js';
+import {
+  getTransactions,
+  addTransaction,
+  deleteTransaction,
+  restoreTransaction,
+  bulkImportTransactions,
+  resetToDemoData
+} from '../db.js';
 
 const router = express.Router();
 
@@ -23,7 +30,7 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const { amount, category, type, is_waste, notes, date } = req.body;
+    const { amount, category, type, is_waste, payment_method, source_type, notes, date } = req.body;
 
     if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
       return res.status(400).json({ success: false, error: 'A valid positive amount is required.' });
@@ -34,6 +41,8 @@ router.post('/', async (req, res) => {
       category: category || 'Other',
       type: type || 'expense',
       is_waste: Boolean(is_waste),
+      payment_method: payment_method || 'UPI',
+      source_type: source_type || 'MANUAL',
       notes: notes || '',
       date: date || new Date().toISOString().split('T')[0]
     });
@@ -44,11 +53,30 @@ router.post('/', async (req, res) => {
   }
 });
 
+router.post('/bulk-import', async (req, res) => {
+  try {
+    const { transactions, sourceLabel } = req.body;
+    const result = await bulkImportTransactions(transactions, sourceLabel || 'CSV Statement');
+    res.status(201).json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/restore', async (req, res) => {
+  try {
+    const restored = await restoreTransaction(req.body);
+    res.status(201).json({ success: true, data: restored });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    await deleteTransaction(id);
-    res.json({ success: true, message: 'Transaction deleted successfully.' });
+    const deleted = await deleteTransaction(id);
+    res.json({ success: true, message: 'Transaction deleted successfully.', deleted });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

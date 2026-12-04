@@ -13,7 +13,8 @@ import transactionRoutes from './routes/transactions.js';
 import recurringRoutes from './routes/recurring.js';
 import aiRoutes from './routes/ai.js';
 import userRoutes from './routes/user.js';
-import { checkDbHealth, isPostgresConfigured, isSupabaseConfigured } from './db.js';
+import { budgetsRouter, splitsRouter, goalsRouter, logsRouter } from './routes/features.js';
+import { checkDbHealth, isMongoConfigured, isPostgresConfigured, isSupabaseConfigured } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,6 +64,10 @@ app.use('/api/transactions', transactionRoutes);
 app.use('/api/recurring', recurringRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/user', userRoutes);
+app.use('/api/budgets', budgetsRouter);
+app.use('/api/splits', splitsRouter);
+app.use('/api/goals', goalsRouter);
+app.use('/api/logs', logsRouter);
 
 // API 404 handler
 app.use('/api/*', (req, res) => {
@@ -91,13 +96,19 @@ app.use((err, req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
-  const modeLabel = isPostgresConfigured
-    ? 'PostgreSQL (Neon / Cloud)'
-    : isSupabaseConfigured
-      ? 'Supabase PostgreSQL'
-      : 'Local Storage Fallback';
-  console.log(`🚀 WealthPulse Backend listening on http://localhost:${PORT}`);
-  console.log(`📊 Storage Mode: ${modeLabel}`);
-  console.log(`🤖 Gemini AI: ${process.env.GEMINI_API_KEY ? 'gemini-2.5-flash configured' : 'Using smart heuristic fallback until key added'}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    const modeLabel = isMongoConfigured
+      ? 'MongoDB Atlas (Permanent Cloud)'
+      : isPostgresConfigured
+        ? 'PostgreSQL (Neon / Cloud)'
+        : isSupabaseConfigured
+          ? 'Supabase PostgreSQL'
+          : 'Local Storage Fallback';
+    console.log(`🚀 WealthPulse Backend listening on http://localhost:${PORT}`);
+    console.log(`📊 Storage Mode: ${modeLabel}`);
+    console.log(`🤖 Gemini AI: ${process.env.GEMINI_API_KEY ? 'gemini-2.5-flash configured' : 'Using smart heuristic fallback until key added'}`);
+  });
+}
+
+export default app;

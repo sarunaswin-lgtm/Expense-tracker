@@ -71,6 +71,7 @@ router.get('/summary', async (req, res) => {
     let wasteExpenses = 0;
     let wasteCount = 0;
     const categoryTotals = {};
+    const paymentMethodTotals = {};
     const dailySpendMap = {};
 
     if (selectedMonth !== 'all') {
@@ -85,6 +86,8 @@ router.get('/summary', async (req, res) => {
       if (tx.type === 'expense') {
         totalExpenses += amt;
         categoryTotals[tx.category] = (categoryTotals[tx.category] || 0) + amt;
+        const pm = tx.payment_method || 'UPI';
+        paymentMethodTotals[pm] = (paymentMethodTotals[pm] || 0) + amt;
 
         if (tx.is_waste) {
           wasteExpenses += amt;
@@ -163,6 +166,7 @@ router.get('/summary', async (req, res) => {
         },
         recurringBills,
         categoryBreakdown: categoryList,
+        paymentMethodBreakdown: paymentMethodTotals,
         dailyTrend,
         recentWasteTxs
       }
